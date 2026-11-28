@@ -25,7 +25,7 @@
     </style>
 
     <!-- scripts: -->
-     <!-- math & helpers: -->
+    <!-- math & helpers: -->
     <script src="../assets/library-1.5.js"></script>
 
     <!-- js -> webgl: -->
@@ -41,7 +41,6 @@
 
     <!-- webgl: -->
     <script>
-
       let checker = true;
       function Scene() {
         //to make a scene now, we simply define a vertex map (where each thing is, and its size):
@@ -105,7 +104,6 @@
         let m = new Matrix();
 
         //define shapes to be used:
-        let shp = make_cube();
 
         this.init = () => {
           set_uniform("1iv", "u_sampler", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
@@ -115,6 +113,35 @@
 
         let f = (x, y, z) => x * x + y * y + z * z - 0.175 + noise.ken3(8 * x, 8 * y, 8 * z) / 10;
         let cache = {};
+
+        //we define blobs.
+        //let blobs = (x, y, z) => {
+        //  let p = [x, y, z];
+
+        //  //flip the check. > 0 is inside.
+        //  let S = (p) => 1. - p[0] * p[0] - p[1] * p[1] - p[2] * p[2];
+
+        //  let r = 0.5;
+
+        //  return S([x / r, y / r, z / r]);
+        //};
+        let blobs = (x, y, z) => {
+          const r = 0.29;
+
+          //invert the test (positive is inside):
+          let S = (p) => 1 - p[0] * p[0] - p[1] * p[1] - p[2] * p[2];
+
+          //assume outside:
+          let t = -1;
+          let ball = (cx, cy, cz) => S([(x - cx) / r, (y - cy) / r, (z - cz) / r]);
+
+          let inside = Math.max(
+            ball(-0.3, 0, 0),
+            ball(0.3, 0, 0),
+            ball(0, 0.3, 0),
+          );
+          return -inside;
+        };
 
         this.update = () => {
           //resize to active canvas:
@@ -128,8 +155,9 @@
           //global transforms:
           m.identity()
             .scale(canvas.height / canvas.width, 1, 1)
-            .perspective(10);
-          m.draw(volume_mesh(f, 100, cache));
+            .perspective(10)
+          m.draw(volume_mesh(blobs, 200, cache));
+          //m.draw(volume_mesh(f, 100, cache));
         };
       }
 

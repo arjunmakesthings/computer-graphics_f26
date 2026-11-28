@@ -127,16 +127,16 @@
 
           //m.rotate_x(Math.atan(1 / Math.sqrt(2)));
           //m.rotate_y(Math.PI  / 4);
-          m.rotate_y(2 * t);
-          m.rotate_x(2 * t); 
+          //m.rotate_y(2 * t);
+          //m.rotate_x(2 * t); 
 
           m.scale(0.08); 
           m.push(); 
-            m.draw(make_cube(), Material.red_plastic, 0, 0.); 
+            m.draw(make_cube(), Material.red_plastic, 0, 0.5); 
           m.pop(); 
           m.push(); 
             m.move(-0.5, -0.08, 1.001)
-            m.draw(make_text("t"), Material.red_plastic, 1, 1.); 
+            m.draw(make_text("t"), Material.red_plastic, 1, 0.5); 
           m.pop(); 
 
 

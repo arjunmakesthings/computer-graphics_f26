@@ -12,17 +12,49 @@ canvas.onmousedown = (e) => setCursor(e, 1);
 canvas.onmousemove = (e) => setCursor(e);
 canvas.onmouseup = (e) => setCursor(e, 0);
 
+let xyz = (x, y, z) => (x === undefined ? [1, 1, 1] : Array.isArray(x) ? x : [x, y ?? x, z ?? x]);
+let mxm = (a, b) =>
+  a.map(
+    (A, n) =>
+      a[n & 3] * b[n & 12] +
+      a[(n & 3) | 4] * b[(n & 12) | 1] +
+      a[(n & 3) | 8] * b[(n & 12) | 2] +
+      a[(n & 3) | 12] * b[(n & 12) | 3],
+  );
+let mxp = (m, p) => {
+  let x = p[0],
+    y = p[1],
+    z = p[2],
+    w = p[3] ?? 1;
+  return [
+    m[0] * x + m[4] * y + m[8] * z + m[12] * w,
+    m[1] * x + m[5] * y + m[9] * z + m[13] * w,
+    m[2] * x + m[6] * y + m[10] * z + m[14] * w,
+    m[3] * x + m[7] * y + m[11] * z + m[15] * w,
+  ];
+};
+
+let invert_matrix = (M) => {
+  let I = [],
+    e = 0;
+  let co = (c, r) => {
+    let s = (i, j) => M[((c + i) & 3) | (((r + j) & 3) << 2)];
+    return (
+      ((c + r) & 1 ? -1 : 1) *
+      (s(1, 1) * (s(2, 2) * s(3, 3) - s(3, 2) * s(2, 3)) -
+        s(2, 1) * (s(1, 2) * s(3, 3) - s(3, 2) * s(1, 3)) +
+        s(3, 1) * (s(1, 2) * s(2, 3) - s(2, 2) * s(1, 3)))
+    );
+  };
+  for (let n = 0; n < 16; n++) I.push(co(n >> 2, n & 3));
+  for (let n = 0; n < 4; n++) e += M[n] * I[n << 2];
+  for (let n = 0; n < 16; n++) I[n] /= e;
+  return I;
+};
+
 //definition of a matrix class:
 let Matrix = function () {
-  let xyz = (x, y, z) => (x === undefined ? [1, 1, 1] : Array.isArray(x) ? x : [x, y ?? x, z ?? x]);
-  let mxm = (a, b) =>
-    a.map(
-      (A, n) =>
-        a[n & 3] * b[n & 12] +
-        a[(n & 3) | 4] * b[(n & 12) | 1] +
-        a[(n & 3) | 8] * b[(n & 12) | 2] +
-        a[(n & 3) | 12] * b[(n & 12) | 3],
-    );
+  //for rotation:
   let C = (t) => Math.cos(t),
     S = (t) => Math.sin(t);
 

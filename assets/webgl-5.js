@@ -156,7 +156,7 @@ let draw = (
     matrix.inverse();
   }
 
-  //draw the materia.
+  //draw the material.
   let mat = material;
   set_uniform("3fv", "u_amb", mat.amb);
   set_uniform("3fv", "u_diff", mat.diff);

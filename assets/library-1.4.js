@@ -35,7 +35,7 @@ let Matrix = function () {
   this.get = () => m[top].slice();
   this.set  = _m => { am[top] = _m.slice(); return this; }
 
-  
+
   this.push = () => { m[top+1] = m[top].slice(); top++; return this; }
   this.pop  = () => { --top; return this; }
 
@@ -69,7 +69,7 @@ let normalize = (v) => {
   return [v[0] / s, v[1] / s, v[2] / s];
 };
 let dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-//helper for vector math: 
+//helper for vector math:
 let v_add = (p, q) => [p[0] + q[0], p[1] + q[1], p[2] + q[2]];
 let v_sub = (p, q) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
 

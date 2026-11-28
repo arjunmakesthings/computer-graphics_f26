@@ -139,29 +139,3 @@ let ik = (a, b, C, D) => {
   for (let i = 0; i < 3; i++) D[i] = x * C[i] + y * D[i];
   return D;
 };
-
-//ken's noise algorithm:
-let noise = (x, y, z) => {
-  let normalize = (v) => {
-    let s = Math.sqrt(dot(v, v));
-    return v.map((a) => a / s);
-  };
-  let c = Math.cos,
-    floor = Math.floor,
-    dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  let r = (x, y, z) => c(5 * (x + 5 * c(5 * (y + 5 * c(5 * (z + 5 * c(5 * x)))))));
-  let s = (x, y, z) => normalize([r(x, y, z), r(y, z, x), r(z, x, y)]);
-  let i = floor(x),
-    j = floor(y),
-    k = floor(z),
-    u = x - i,
-    v = y - j,
-    w = z - k;
-  let t = (x, y, z) => dot(s(i + x, j + y, k + z), [u - x, v - y, w - z]);
-  let e = (f, a, b) => a + (b - a) * (f < 0.5 ? 2 * f * f : 2 * f * (2 - f) - 1);
-  return e(
-    w,
-    e(v, e(u, t(0, 0, 0), t(1, 0, 0)), e(u, t(0, 1, 0), t(1, 1, 0))),
-    e(v, e(u, t(0, 0, 1), t(1, 0, 1)), e(u, t(0, 1, 1), t(1, 1, 1))),
-  );
-};

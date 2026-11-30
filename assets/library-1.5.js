@@ -69,6 +69,9 @@ let Matrix = function () {
     return this;
   };
 
+  //copy function:
+  this.copy_to = dst => { for (let i=0;i<16;i++) dst[i] = m[top][i]; return this; }
+
   this.push = () => {
     m[top + 1] = m[top].slice();
     top++;

@@ -1,4 +1,4 @@
-<!-- multiple spheres: -->
+<!-- weird wobble: -->
 
 <!doctype html>
 <html lang="en">
@@ -8,7 +8,7 @@
 
     <title>sketch</title>
   </head>
-  <body bgcolor="black">
+  <body bgcolor="white">
     <!--<canvas id="canvas" width="800" height="800"></canvas>-->
     <canvas id="canvas"></canvas>
 
@@ -58,13 +58,50 @@
         out vec2 v_uv;
         out vec3 v_pos, v_nor;
 
+        const int max = 32;
+        uniform int u_n_blobs;
+        uniform mat4 u_insides[max], u_outsides[max], u_bm[max], u_bn[max];
+
+        float blob (vec4 p) {
+          return 1. - p.x * p.x - p.y * p.y - p.z * p.z;
+          }
+
         void main(){
-          vec4 pos = u_mf * vec4(a_pos, 1.);
-          vec4 nor = vec4(a_nor, 0.) * u_mi;
+          vec4 pos = vec4(a_pos, 1.);
+          vec4 nor = vec4(a_nor, 0.);
+
+          if (u_n_blobs > 0){
+            vec4 p = vec4(0.);
+            vec4 n = vec4(0.);
+
+            for (int i = 0; i < max; i++){
+              if (i >= u_n_blobs) break;
+
+              float outside = blob(u_outsides[i] * 5. * pos);
+
+              if (outside > 0.){
+                float inside = blob(u_insides[i] * .5 * pos);
+                float t = outside / (outside - inside);
+
+                p+= t * t * (u_bm[i] * pos);
+                n+= t * t * (nor * u_bn[i]);
+              }
+            }
+
+            pos = p;
+            nor = n;
+          }
+
+          pos = u_mf * pos;
+          nor = nor * u_mi;
+
           v_pos = pos.xyz / pos.w;
           v_pos.z *= -1.;
+
           v_nor = nor.xyz;
+
           v_uv = a_uv;
+
           gl_Position = vec4(v_pos, 1.);
         }`;
 
@@ -111,37 +148,53 @@
           //loadTexture(1, 'brick.png');
         };
 
-        let f = (x, y, z) => x * x + y * y + z * z - 0.175 + noise.ken3(8 * x, 8 * y, 8 * z) / 10;
-        let cache = {};
+        let outsides = [];
+        let insides = [];
+        let bm = [];
+        let bn = [];
 
-        //we define blobs.
-        //let blobs = (x, y, z) => {
-        //  let p = [x, y, z];
+        let grow_blob = (_i, r = 0.8) => {
+          let outside = _i.slice();
 
-        //  //flip the check. > 0 is inside.
-        //  let S = (p) => 1. - p[0] * p[0] - p[1] * p[1] - p[2] * p[2];
+          for (let i = 0; i < 12; i +=4){
+            let x = _i.slice(i, i+3);
+            [outside[i], outside[i+1], outside[i+2]] = scale(x, 1+r / v_length(x));
+          }
 
-        //  let r = 0.5;
+          return outside;
+        }
 
-        //  return S([x / r, y / r, z / r]);
-        //};
-        let blobs = (x, y, z) => {
-          const r = 0.29;
+        let blobs_animate = (_m, r = .5) => {
+            for (let n in _m){
+              insides[n] = invert_matrix(_m[n]);
+              outsides[n] = invert_matrix(grow_blob(_m[n], r));
+              bm[n] = mxm(_m[n], insides[n]);
+              bn[n] = invert_matrix(_m[n]);
+            }
+        }
 
-          //invert the test (positive is inside):
-          let S = (p) => 1 - p[0] * p[0] - p[1] * p[1] - p[2] * p[2];
+        let blobs = (x,y,z) => {
+          let p = [x,y,z];
+          //unit sphere: 1 - x*x - y*y - z*z.
+          let S = p => 1 - p[0]*p[0] - p[1]*p[1] - p[2]*p[2];
 
-          //assume outside:
+          //assume not on it:
           let t = -1;
-          let ball = (cx, cy, cz) => S([(x - cx) / r, (y - cy) / r, (z - cz) / r]);
 
-          let inside = Math.max(
-            ball(-0.3, 0, 0),
-            ball(0.3, 0, 0),
-            ball(0, 0.3, 0),
-          );
-          return -inside;
-        };
+          for (let n = 0; n < outsides.length; n++){
+            let p_outside = S(mxp(outsides[n], p));
+
+            if (p_outside > 0){
+              let p_inside = S(mxp(insides[n], p));
+
+              //now calculate distance:
+              let d = p_outside / (p_outside - p_inside);
+              t+= d * d;
+            }
+          }
+          return t;
+        }
+
 
         this.update = () => {
           //resize to active canvas:
@@ -152,12 +205,49 @@
           let t = Date.now() / 1000 - start_time;
           set_uniform("1f", "u_time", t);
 
-          //global transforms:
-          m.identity()
-            .scale(canvas.height / canvas.width, 1, 1)
-            .perspective(10)
-          m.draw(volume_mesh(blobs, 200, cache));
-          //m.draw(volume_mesh(f, 100, cache));
+          //define matrices for blobs:
+          let b = [[], [], []];
+          let s = n => Math.sin(t + n * Math.PI / 3);
+
+          m.identity();
+
+
+          const r = 0.3;
+
+          m.push();
+            m.move(map(Math.sin(t), -1, 1, -0.5,0.55), 0.5, 0.0)
+            m.scale(r);
+            m.copy_to(b[0]);
+          m.pop();
+
+          m.push();
+            m.scale(r);
+            let y2 = map(Math.cos(t * 2.), -1, 1, 0., -.9);
+            m.move(0., y2, 0.0);
+            m.copy_to(b[1]);
+          m.pop();
+
+          blobs_animate(b, 20.);
+
+          m.push();
+            m.scale(canvas.height / canvas.width, 1, 1);
+            m.draw(volume_mesh(blobs, 20));
+          m.pop();
+
+          //m.identity()
+          //m.push()
+          //  .move(.5,.5,.5).scale(.3).copy_to(b[0])
+          //  .draw(make_sphere(20))
+          //.pop();
+
+
+          //blobs_animate(b, .2);
+
+          //m.push()
+          //  .scale(canvas.height / canvas.width, 1, 1)
+          //  .rotate_x(t)
+          //  .draw(volume_mesh(blobs, 30), Material.blue_plastic)
+          //.pop();
         };
       }
 

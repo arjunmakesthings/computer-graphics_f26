@@ -169,5 +169,4 @@ let draw = (
   gl.drawArrays(gl.TRIANGLES, 0, mesh.length / gl.vertex_size);
 };
 
-let set_uniform = (type, name, a, b, c) =>
-  gl["uniform" + type](gl.getUniformLocation(gl.program, name), a, b, c);
+let set_uniform = (type,name,a,b,c) => (gl['uniform'+type])(gl.getUniformLocation(gl.program,name), a,b,c);

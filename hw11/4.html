@@ -1,0 +1,235 @@
+<!-- letterform: -->
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>sketch</title>
+  </head>
+  <body bgcolor="white">
+    <!--<canvas id="canvas" width="800" height="800"></canvas>-->
+    <canvas id="canvas"></canvas>
+
+    <!-- for debug: -->
+    <style>
+      canvas {
+        /*border: 1px solid white;*/
+        margin: 0;
+        padding: 0;
+        width: 99vw;
+        height: 99vh;
+        overflow: hidden;
+      }
+    </style>
+
+    <!-- scripts: -->
+    <!-- math & helpers: -->
+    <script src="../assets/library-1.5.js"></script>
+
+    <!-- js -> webgl: -->
+    <script src="../assets/webgl-5.js"></script>
+
+    <!-- shape-definitions (as well as volumetric meshes) -->
+    <script src="../assets/shapes-3.js"></script>
+
+    <script src="../assets/materials.js"></script>
+
+    <!-- called with noise.{type}([p]) -->
+    <script src="../assets/noise.js"></script>
+
+    <!-- webgl: -->
+    <script>
+      let checker = true;
+
+      //bezier points data in terms of a, b, c, d (i asked an llm for this list):
+      const glyph = [
+      { a: [-0.023, 1, 0], b: [0.186, 1, 0], c: [0.34, 0.957, 0], d: [0.438, 0.872, 0] },
+      { a: [0.438, 0.872, 0], b: [0.537, 0.786, 0], c: [0.586, 0.655, 0], d: [0.586, 0.478, 0] },
+      { a: [0.586, 0.478, 0], b: [0.586, 0.047, 0], c: [0.586, -0.385, 0], d: [0.586, -0.817, 0] },
+      { a: [0.586, -0.817, 0], b: [0.666, -0.834, 0], c: [0.745, -0.85, 0], d: [0.825, -0.867, 0] },
+      { a: [0.825, -0.867, 0], b: [0.825, -0.898, 0], c: [0.825, -0.929, 0], d: [0.825, -0.959, 0] },
+      { a: [0.825, -0.959, 0], b: [0.649, -0.959, 0], c: [0.474, -0.959, 0], d: [0.299, -0.959, 0] },
+      { a: [0.299, -0.959, 0], b: [0.286, -0.895, 0], c: [0.273, -0.831, 0], d: [0.26, -0.768, 0] },
+      { a: [0.26, -0.768, 0], b: [0.105, -0.923, 0], c: [-0.093, -1, 0], d: [-0.333, -1, 0] },
+      { a: [-0.333, -1, 0], b: [-0.661, -1, 0], c: [-0.825, -0.81, 0], d: [-0.825, -0.429, 0] },
+      { a: [-0.825, -0.429, 0], b: [-0.825, -0.301, 0], c: [-0.8, -0.196, 0], d: [-0.75, -0.112, 0] },
+      { a: [-0.75, -0.112, 0], b: [-0.701, -0.029, 0], c: [-0.621, 0.035, 0], d: [-0.513, 0.08, 0] },
+      { a: [-0.513, 0.08, 0], b: [-0.404, 0.124, 0], c: [-0.246, 0.148, 0], d: [-0.04, 0.152, 0] },
+      { a: [-0.04, 0.152, 0], b: [0.056, 0.155, 0], c: [0.152, 0.157, 0], d: [0.248, 0.16, 0] },
+      { a: [0.248, 0.16, 0], b: [0.248, 0.26, 0], c: [0.248, 0.36, 0], d: [0.248, 0.46, 0] },
+      { a: [0.248, 0.46, 0], b: [0.248, 0.592, 0], c: [0.224, 0.689, 0], d: [0.175, 0.751, 0] },
+      { a: [0.175, 0.751, 0], b: [0.127, 0.814, 0], c: [0.053, 0.845, 0], d: [-0.048, 0.845, 0] },
+      { a: [-0.048, 0.845, 0], b: [-0.184, 0.845, 0], c: [-0.308, 0.813, 0], d: [-0.421, 0.749, 0] },
+      { a: [-0.421, 0.749, 0], b: [-0.444, 0.67, 0], c: [-0.467, 0.59, 0], d: [-0.49, 0.511, 0] },
+      { a: [-0.49, 0.511, 0], b: [-0.528, 0.511, 0], c: [-0.566, 0.511, 0], d: [-0.604, 0.511, 0] },
+      { a: [-0.604, 0.511, 0], b: [-0.604, 0.65, 0], c: [-0.604, 0.789, 0], d: [-0.604, 0.929, 0] },
+      { a: [-0.604, 0.929, 0], b: [-0.384, 0.976, 0], c: [-0.191, 1, 0], d: [-0.023, 1, 0] },
+      { a: [0.248, 0.017, 0], b: [0.159, 0.015, 0], c: [0.07, 0.012, 0], d: [-0.019, 0.009, 0] },
+      { a: [-0.019, 0.009, 0], b: [-0.201, 0.002, 0], c: [-0.325, -0.033, 0], d: [-0.389, -0.097, 0] },
+      { a: [-0.389, -0.097, 0], b: [-0.454, -0.161, 0], c: [-0.486, -0.267, 0], d: [-0.486, -0.417, 0] },
+      { a: [-0.486, -0.417, 0], b: [-0.486, -0.656, 0], c: [-0.389, -0.776, 0], d: [-0.195, -0.776, 0] },
+      { a: [-0.195, -0.776, 0], b: [-0.102, -0.776, 0], c: [-0.022, -0.765, 0], d: [0.045, -0.744, 0] },
+      { a: [0.045, -0.744, 0], b: [0.112, -0.723, 0], c: [0.18, -0.696, 0], d: [0.248, -0.664, 0] },
+      { a: [0.248, -0.664, 0], b: [0.248, -0.437, 0], c: [0.248, -0.21, 0], d: [0.248, 0.017, 0] },
+    ];
+
+      function Scene() {
+
+        console.log(glyph);
+        //to make a scene now, we simply define a vertex map (where each thing is, and its size):
+        this.vertex_size = 8;
+        this.vertex_attributes = {
+          a_pos: { size: 3, position: 0 },
+          a_nor: { size: 3, position: 3 },
+          a_uv: { size: 2, position: 6 },
+        };
+
+        this.vertex_shader = `#version 300 es
+        uniform mat4 u_mf, u_mi;
+        in vec3 a_pos, a_nor;
+        in  vec2 a_uv;
+        out vec2 v_uv;
+        out vec3 v_pos, v_nor;
+
+        const int max = 32;
+        uniform int u_n_blobs;
+        uniform mat4 u_insides[max], u_outsides[max], u_bm[max], u_bn[max];
+
+        float blob (vec4 p) {
+          return 1. - p.x * p.x - p.y * p.y - p.z * p.z;
+          }
+
+        void main(){
+          vec4 pos = vec4(a_pos, 1.);
+          vec4 nor = vec4(a_nor, 0.);
+
+          pos = u_mf * pos;
+          nor = nor * u_mi;
+
+          v_pos = pos.xyz / pos.w;
+          v_pos.z *= -1.;
+
+          v_nor = nor.xyz;
+
+          v_uv = a_uv;
+
+          gl_Position = vec4(v_pos, 1.);
+        }`;
+
+        this.fragment_shader = `#version 300 es
+        precision highp float;
+
+        in  vec3 v_pos, v_nor;
+        in  vec2 v_uv;
+        out vec4 frag_col;
+
+        uniform vec3 u_amb, u_diff;
+
+        uniform vec4 u_spec;
+
+        uniform float u_time;
+
+        uniform sampler2D u_sampler[16];
+        uniform int u_texture;
+
+        void main() {
+
+        vec3 l_dir = normalize(vec3(-1., -1., sin(u_time)));
+        vec3 n = normalize(v_nor);
+
+        vec3 v = vec3(0., 0., 1.);
+
+        float sim = dot (n, l_dir);
+        vec3 ref = 2. * dot(n, l_dir) * n - l_dir;
+
+        vec3 light = u_amb + u_diff * max (0., sim) + u_spec.rgb * pow(max(0., dot(ref, v)), u_spec.w);
+
+        frag_col = vec4(sqrt(light), 1.);
+        }`;
+
+        //define variables:
+        let start_time = Date.now() / 1000;
+        let m = new Matrix();
+
+        //define shapes to be used:
+
+        function eval_cubic(ax, bx, cx, dx, ay, by, cy, dy, az, bz, cz, dz, t){
+          return {
+            x: (ax * t ** 3) + (bx * t ** 2) + (cx * t) + dx,
+            y: (ay * t ** 3) + (by * t ** 2) + (cy * t) + dy,
+            z: (az * t ** 3) + (bz * t ** 2) + (cz * t) + dz,
+          }
+        }
+
+        //a & d are anchor points.
+        function eval_bezier(ax, bx, cx, dx, ay, by, cy, dy, az, bz, cz, dz, t){
+          return {
+            x: ax * ((1-t) * (1-t) * (1-t)) + bx * (3 * (1-t) * (1-t) * t ) + cx * (3 * (1-t) * t  * t ) + dx * (t  *  t  * t ),
+            y: ay * ((1-t) * (1-t) * (1-t)) + by * (3 * (1-t) * (1-t) * t ) + cy * (3 * (1-t) * t  * t ) + dy * (t  *  t  * t ),
+            z: az * ((1-t) * (1-t) * (1-t)) + bz * (3 * (1-t) * (1-t) * t ) + cz * (3 * (1-t) * t  * t ) + dz * (t  *  t  * t ),
+          }
+        }
+
+        this.init = () => {
+          set_uniform("1iv", "u_sampler", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+          //load_texture(0, 'brick.png');
+          //loadTexture(1, 'brick.png');
+        };
+
+        this.update = () => {
+          //resize to active canvas:
+          canvas.width = canvas.clientWidth;
+          canvas.height = canvas.clientHeight;
+          gl.viewport(0, 0, canvas.width, canvas.height);
+
+          let time = Date.now() / 1000 - start_time;
+          set_uniform("1f", "u_time", time);
+
+          m.identity();
+          m.scale(canvas.height / canvas.width, 1, 1);
+
+          let depth = 0.3;
+          let walls = [];
+
+          for (let i = 0; i< glyph.length; i++){
+            let g = glyph[i];
+
+            let point = (u, v) => {
+              let p = eval_bezier(
+                g.a[0], g.b[0], g.c[0], g.d[0], g.a[1], g.b[1], g.c[1], g.d[1], g.a[2], g.b[2], g.c[2], g.d[2], u
+              );
+              return [p.x, p.y, p.z + v * 0.15 + (noise.perlin2(p.x, time * 0.5))];
+            }
+            walls.push(make_surface(point));
+          }
+
+          let tog = false;
+
+          for (let i = 0; i < walls.length; i++) {
+            m.push();
+              //m.rotate_y(time * 0.25);
+              m.rotate_y(Math.PI / 4);
+              m.scale(0.4);
+              let mat = (tog) ? Material.red_plastic : Material.blue_plastic;
+              m.draw(walls[i], mat);
+            m.pop();
+
+            tog = !tog;
+          }
+
+        };
+      }
+
+      gl_start(canvas, new Scene());
+
+      //since i have frag in a different file:
+      //let scene = new Scene();
+      //fetch('./frag.frag').then(r => r.text()).then(src => {
+      //  scene.fragment_shader = src;
+      //  gl_start(canvas, scene);
+      //});
+    </script>
+  </body>
+</html>

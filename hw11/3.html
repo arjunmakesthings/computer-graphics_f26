@@ -1,0 +1,225 @@
+<!-- simple bezier: -->
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>sketch</title>
+  </head>
+  <body bgcolor="white">
+    <!--<canvas id="canvas" width="800" height="800"></canvas>-->
+    <canvas id="canvas"></canvas>
+
+    <!-- for debug: -->
+    <style>
+      canvas {
+        /*border: 1px solid white;*/
+        margin: 0;
+        padding: 0;
+        width: 99vw;
+        height: 99vh;
+        overflow: hidden;
+      }
+    </style>
+
+    <!-- scripts: -->
+    <!-- math & helpers: -->
+    <script src="../assets/library-1.5.js"></script>
+
+    <!-- js -> webgl: -->
+    <script src="../assets/webgl-5.js"></script>
+
+    <!-- shape-definitions (as well as volumetric meshes) -->
+    <script src="../assets/shapes-3.js"></script>
+
+    <script src="../assets/materials.js"></script>
+
+    <!-- called with noise.{type}([p]) -->
+    <script src="../assets/noise.js"></script>
+
+    <!-- webgl: -->
+    <script>
+      let checker = true;
+      function Scene() {
+        //to make a scene now, we simply define a vertex map (where each thing is, and its size):
+        this.vertex_size = 8;
+        this.vertex_attributes = {
+          a_pos: { size: 3, position: 0 },
+          a_nor: { size: 3, position: 3 },
+          a_uv: { size: 2, position: 6 },
+        };
+
+        this.vertex_shader = `#version 300 es
+        uniform mat4 u_mf, u_mi;
+        in vec3 a_pos, a_nor;
+        in  vec2 a_uv;
+        out vec2 v_uv;
+        out vec3 v_pos, v_nor;
+
+        const int max = 32;
+        uniform int u_n_blobs;
+        uniform mat4 u_insides[max], u_outsides[max], u_bm[max], u_bn[max];
+
+        float blob (vec4 p) {
+          return 1. - p.x * p.x - p.y * p.y - p.z * p.z;
+          }
+
+        void main(){
+          vec4 pos = vec4(a_pos, 1.);
+          vec4 nor = vec4(a_nor, 0.);
+
+          pos = u_mf * pos;
+          nor = nor * u_mi;
+
+          v_pos = pos.xyz / pos.w;
+          v_pos.z *= -1.;
+
+          v_nor = nor.xyz;
+
+          v_uv = a_uv;
+
+          gl_Position = vec4(v_pos, 1.);
+        }`;
+
+        this.fragment_shader = `#version 300 es
+        precision highp float;
+
+        in  vec3 v_pos, v_nor;
+        in  vec2 v_uv;
+        out vec4 frag_col;
+
+        uniform vec3 u_amb, u_diff;
+
+        uniform vec4 u_spec;
+
+        uniform float u_time;
+
+        uniform sampler2D u_sampler[16];
+        uniform int u_texture;
+
+        void main() {
+
+        vec3 l_dir = normalize(vec3(-1., -1., sin(u_time)));
+        vec3 n = normalize(v_nor);
+
+        vec3 v = vec3(0., 0., 1.);
+
+        float sim = dot (n, l_dir);
+        vec3 ref = 2. * dot(n, l_dir) * n - l_dir;
+
+        vec3 light = u_amb + u_diff * max (0., sim) + u_spec.rgb * pow(max(0., dot(ref, v)), u_spec.w);
+
+        frag_col = vec4(sqrt(light), 1.);
+        }`;
+
+        //define variables:
+        let start_time = Date.now() / 1000;
+        let m = new Matrix();
+
+        //define shapes to be used:
+
+        function eval_cubic(ax, bx, cx, dx, ay, by, cy, dy, az, bz, cz, dz, t){
+          return {
+            x: (ax * t ** 3) + (bx * t ** 2) + (cx * t) + dx,
+            y: (ay * t ** 3) + (by * t ** 2) + (cy * t) + dy,
+            z: (az * t ** 3) + (bz * t ** 2) + (cz * t) + dz,
+          }
+        }
+
+        //a & d are anchor points.
+        function eval_bezier(ax, bx, cx, dx, ay, by, cy, dy, az, bz, cz, dz, t){
+          return {
+            x: ax * ((1-t) * (1-t) * (1-t)) + bx * (3 * (1-t) * (1-t) * t ) + cx * (3 * (1-t) * t  * t ) + dx * (t  *  t  * t ),
+            y: ay * ((1-t) * (1-t) * (1-t)) + by * (3 * (1-t) * (1-t) * t ) + cy * (3 * (1-t) * t  * t ) + dy * (t  *  t  * t ),
+            z: az * ((1-t) * (1-t) * (1-t)) + bz * (3 * (1-t) * (1-t) * t ) + cz * (3 * (1-t) * t  * t ) + dz * (t  *  t  * t ),
+          }
+        }
+
+        this.init = () => {
+          set_uniform("1iv", "u_sampler", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+          //load_texture(0, 'brick.png');
+          //loadTexture(1, 'brick.png');
+        };
+
+        this.update = () => {
+          //resize to active canvas:
+          canvas.width = canvas.clientWidth;
+          canvas.height = canvas.clientHeight;
+          gl.viewport(0, 0, canvas.width, canvas.height);
+
+          let time = Date.now() / 1000 - start_time;
+          set_uniform("1f", "u_time", time);
+
+          m.identity();
+          m.scale(canvas.height / canvas.width, 1, 1);
+
+          const ax = -1.;
+          const ay = 0;
+          const az = 1.0;
+
+          const bx = 0.5;
+          const by = 0.0;
+          const bz = 1.;
+
+          const cx = -1.;
+          const cy = -1;
+          const cz = 1.;
+
+          const dx = 1.;
+          const dy = 0.;
+          const dz = 1.;
+
+          function point(u, v){
+            let edge = eval_bezier(ax, bx, cx, dx, ay, by, cy, dy, az, bz, cz, dz, u);
+
+            return [
+              edge.x * v,
+              edge.y * v,
+              edge.z * v
+            ];
+          }
+
+          let shape = make_surface(point);
+
+            m.push();
+              //m.rotate_z(a);
+              m.scale(0.5);
+              //m.draw(shape, (tog)? Material.red_plastic : Material.blue_plastic);
+              m.draw(shape, Material.red_plastic);
+            m.pop();
+
+          //let petals = 6;
+
+          //for (let i = 0; i < petals; i++) {
+          //  m.push();
+          //    m.rotate_z(2 * Math.PI * i / petals);   // turn this petal around the center
+          //    m.scale(0.5);
+          //    m.draw(shape, Material.red_plastic);
+          //  m.pop();
+          //}
+
+          //for (let t = 0; t < 1.01; t+=0.01){
+          //  let coords = eval_bezier(ax, bx, cx, dx, ay, by, cy, dy, az, bz, cz, dz, t);
+          //  m.push();
+          //    m.move(coords.x, coords.y, coords.z);
+          //    m.scale(0.2);
+          //    m.draw(make_sphere(20), Material.red_plastic);
+          //  m.pop();
+          //}
+
+        };
+      }
+
+      gl_start(canvas, new Scene());
+
+      //since i have frag in a different file:
+      //let scene = new Scene();
+      //fetch('./frag.frag').then(r => r.text()).then(src => {
+      //  scene.fragment_shader = src;
+      //  gl_start(canvas, scene);
+      //});
+    </script>
+  </body>
+</html>

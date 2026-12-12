@@ -107,35 +107,50 @@
 
           //global transforms:
           m.identity();
+          m.perspective(10);
           m.scale(1. / aspect, 1, 1);
 
-          //stored as start, stop, control1, control2.
-          let points = [
-            {x: -aspect + 0.25, y: 0., z: 0},
-            {x: aspect - 0.25, y: 0., z: 0},
-            {x: -0.4, y: 0.75, z: 0},
-            {x: 0.4, y: -0.75, z: 0},
-        ]
+          /*
+          the algorithm is defined as follows:
 
-          //console.log(points[1]);
+          for n times:
+            pick two random points on the canvas.
+            find the mid point between the two.
+            draw the control point of the bezier curve, either up or below.
+            render it as a line.
 
-          //make spheres for points:
-          for (let i = 0; i< points.length; i++){
+            treat the center point as the light-source, and emit light from that.
+
+            do ray tracing from these light sources.
+          */
+
+          const num = 1;
+          const range = 0.85;
+
+          for (let i = 0; i< num; i++){
+            let start = {x: map(Math.random(),0,1,-range, range), y: map(Math.random(),0,1,-range, range), z: map(Math.random(), 0, 1, -range, range)};
+            let end = {x: map(Math.random(),0,1,-range, range), y: map(Math.random(),0,1,-range, range), z: map(Math.random(), 0, 1, -range, range)};
+
+            let mid = {x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2};
+
             m.push();
-              m.move(points[i].x, points[i].y, points[i].z);
-              m.scale(0.02);
-              m.draw(shp, Material.blue_plastic);
-            m.pop();
-          }
-
-          //make bezier between two points.
-          for (let t = 0; t < 1.001; t += 0.001) {
-            const posi = draw_bezier(points[0], points[1], points[2], points[3], t);
-            m.push();
-              m.move(posi.x, posi.y, posi.z);
+              m.move(start.x, start.y, start.z);
               m.scale(0.02);
               m.draw(shp, Material.red_plastic);
             m.pop();
+
+            m.push();
+              m.move(end.x, end.y, end.z);
+              m.scale(0.02);
+              m.draw(shp, Material.red_plastic);
+            m.pop();
+
+            m.push();
+              m.move(mid.x, mid.y, mid.z);
+              m.scale(0.02);
+              m.draw(shp, Material.blue_plastic);
+            m.pop();
+
           }
 
           loop = false;

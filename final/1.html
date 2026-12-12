@@ -43,6 +43,8 @@
           a_uv: { size: 2, position: 6 },
         };
 
+        const num_lights = 20;
+
         this.vertex_shader = `#version 300 es
         uniform mat4 u_mf, u_mi;
         in vec3 a_pos, a_nor;
@@ -58,6 +60,7 @@
         }`;
 
         this.fragment_shader = `#version 300 es
+        #define NUM_LIGHTS ${num_lights}
         precision highp float;
 
         in  vec3 v_pos, v_nor;
@@ -68,19 +71,25 @@
         uniform vec4 u_spec;
 
         uniform float u_time;
+        uniform float u_lights[NUM_LIGHTS * 3];
 
         void main() {
-        vec3 l_dir = normalize(vec3(-1., -1., 1.));
-        vec3 n = normalize(v_nor);
+          vec3 n = normalize(v_nor);
+          vec3 light = vec3(0.);
 
-        vec3 v = vec3(0., 0., 1.);
+          vec3 v = vec3(0., 0., 1.);
 
-        float sim = dot (n, l_dir);
-        vec3 ref = 2. * dot(n, l_dir) * n - l_dir;
+          for (int i = 0; i<NUM_LIGHTS * 3; i++){
+            vec3 l_dir = normalize(vec3(u_lights[i], u_lights[i+1], u_lights[i+2]));
 
-        vec3 light = u_amb + u_diff * max (0., sim) + u_spec.rgb * pow(max(0., dot(ref, v)), u_spec.w);
+            float sim = dot(n, l_dir);
 
-        frag_col = vec4(sqrt(light), 1.);
+            vec3 ref = 2. * dot(n, l_dir) * n - l_dir;
+
+            light += (u_amb + u_diff * max (0., sim) + u_spec.rgb * pow(max(0., dot(ref, v)), u_spec.w)) * 0.04;
+          }
+
+          frag_col = vec4(sqrt(light), 0.1);
         }`;
 
         //define variables:
@@ -127,6 +136,9 @@
           const num = 20;
           const range = 0.55;
 
+          let light_posis = [];
+          let curves = [];
+
           for (let i = 0; i< num; i++){
             let start = {x: map(Math.random(),0,1,-range, range), y: map(Math.random(),0,1,-range, range), z: map(Math.random(), 0, 1, -range, range)};
             let end = {x: map(Math.random(),0,1,-range, range), y: map(Math.random(),0,1,-range, range), z: map(Math.random(), 0, 1, -range, range)};
@@ -135,22 +147,35 @@
 
             mid.y+=map(Math.random(), 0,1, -0.75, 0.75);
 
-            for (let t = 0.01; t< 1.01; t+=0.01){
-              const posi = draw_bezier(start, end, mid, mid, t);
-              const size = map(t, 0.01, 1.01, 0.01, 0.09);
+            curves.push({start, end, mid});
 
-              m.push();
-                m.move(posi.x+size, posi.y+size, posi.z+size);
-                m.scale(size);
-                m.draw(shp, Material.red_plastic);
-              m.pop();
-            }
+            //get mid point, push to light:
+            let c = draw_bezier(start, end, mid, mid, 0.5);
+
+            light_posis.push(c.x, c.y, c.z);
 
             //debug_view(start, end, mid);
 
           }
 
+          set_uniform('1fv', "u_lights", light_posis);
+
+          //draw curves:
+          for (let c of curves){
+            for (let t = 0.01; t < 1.01; t+=0.01){
+              const posi = draw_bezier(c.start, c.end, c.mid, c.mid, t);
+              const size = map(t, 0.01, 1.01, 0.01, 0.09);
+
+              m.push();
+                m.move(posi.x + size, posi.y + size, posi.z + size);
+                m.scale(size);
+                m.draw(shp, Material.jade);
+              m.pop();
+            }
+          }
+
           loop = false;
+
 
         }
         };

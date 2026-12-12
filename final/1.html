@@ -124,8 +124,8 @@
             do ray tracing from these light sources.
           */
 
-          const num = 1;
-          const range = 0.85;
+          const num = 20;
+          const range = 0.55;
 
           for (let i = 0; i< num; i++){
             let start = {x: map(Math.random(),0,1,-range, range), y: map(Math.random(),0,1,-range, range), z: map(Math.random(), 0, 1, -range, range)};
@@ -133,7 +133,30 @@
 
             let mid = {x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2};
 
-            m.push();
+            mid.y+=map(Math.random(), 0,1, -0.75, 0.75);
+
+            for (let t = 0.01; t< 1.01; t+=0.01){
+              const posi = draw_bezier(start, end, mid, mid, t);
+              const size = map(t, 0.01, 1.01, 0.01, 0.09);
+
+              m.push();
+                m.move(posi.x+size, posi.y+size, posi.z+size);
+                m.scale(size);
+                m.draw(shp, Material.red_plastic);
+              m.pop();
+            }
+
+            //debug_view(start, end, mid);
+
+          }
+
+          loop = false;
+
+        }
+        };
+
+        function debug_view(start, end, mid){
+          m.push();
               m.move(start.x, start.y, start.z);
               m.scale(0.02);
               m.draw(shp, Material.red_plastic);
@@ -150,13 +173,7 @@
               m.scale(0.02);
               m.draw(shp, Material.blue_plastic);
             m.pop();
-
-          }
-
-          loop = false;
-
         }
-        };
 
         //accept points as objects, and use parameters.
         function draw_bezier(start, stop, control1, control2, t){

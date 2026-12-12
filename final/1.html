@@ -90,7 +90,10 @@
         //define shapes to be used:
         let shp = make_sphere(20);
 
+        let loop = true;
+
         this.update = () => {
+          while (loop == true){
           //time:
           let t = Date.now() / 1000 - start_time;
           set_uniform("1f", "u_time", t);
@@ -106,21 +109,75 @@
           m.identity();
           m.scale(1. / aspect, 1, 1);
 
-          //find two anchor points.
+          //stored as start, stop, control1, control2.
+          let points = [
+            {x: -aspect + 0.25, y: 0., z: 0},
+            {x: aspect - 0.25, y: 0., z: 0},
+            {x: -0.4, y: 0.75, z: 0},
+            {x: 0.4, y: -0.75, z: 0},
+        ]
 
-          m.push();
-            m.move(-aspect + 0.25, 0., 0.);
-            m.scale(0.2);
-            m.draw(shp, Material.red_plastic);
-          m.pop();
+          //console.log(points[1]);
 
-          m.push();
-            m.move(aspect - 0.25, 0., 0.);
-            m.scale(0.2);
-            m.draw(shp, Material.red_plastic);
-          m.pop();
+          //make spheres for points:
+          for (let i = 0; i< points.length; i++){
+            m.push();
+              m.move(points[i].x, points[i].y, points[i].z);
+              m.scale(0.02);
+              m.draw(shp, Material.blue_plastic);
+            m.pop();
+          }
 
+          //make bezier between two points.
+          for (let t = 0; t < 1.001; t += 0.001) {
+            const posi = draw_bezier(points[0], points[1], points[2], points[3], t);
+            m.push();
+              m.move(posi.x, posi.y, posi.z);
+              m.scale(0.02);
+              m.draw(shp, Material.red_plastic);
+            m.pop();
+          }
+
+          loop = false;
+
+        }
         };
+
+        //accept points as objects, and use parameters.
+        function draw_bezier(start, stop, control1, control2, t){
+          let ax = start.x;
+          let bx = control1.x;
+          let cx = control2.x;
+          let dx = stop.x;
+
+          let ay = start.y;
+          let by = control1.y;
+          let cy = control2.y;
+          let dy = stop.y;
+
+          let az = start.z;
+          let bz = control1.z;
+          let cz = control2.z;
+          let dz = stop.z;
+
+          return {
+          x:
+            ax * ((1 - t) * (1 - t) * (1 - t)) +
+            bx * (3 * (1 - t) * (1 - t) * t) +
+            cx * (3 * (1 - t) * t * t) +
+            dx * (t * t * t),
+          y:
+            ay * ((1 - t) * (1 - t) * (1 - t)) +
+            by * (3 * (1 - t) * (1 - t) * t) +
+            cy * (3 * (1 - t) * t * t) +
+            dy * (t * t * t),
+          z:
+            az * ((1 - t) * (1 - t) * (1 - t)) +
+            bz * (3 * (1 - t) * (1 - t) * t) +
+            cz * (3 * (1 - t) * t * t) +
+            dz * (t * t * t),
+        };
+        }
       }
 
       gl_start(canvas, new Scene());

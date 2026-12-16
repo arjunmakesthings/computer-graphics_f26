@@ -1,0 +1,374 @@
+<!-- attempt to use cubes as lights (implicit surface version, optimized): -->
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!-- prevent favicon fetch: -->
+    <link rel="icon" href="data:," />
+
+    <title>sketch</title>
+  </head>
+  <body bgcolor="white">
+    <canvas id="canvas"></canvas>
+
+    <style>
+      canvas {
+        margin: 0;
+        padding: 0;
+        width: 98vw;
+        height: 98vh;
+        overflow: hidden;
+      }
+    </style>
+
+    <!-- scripts: -->
+    <script src="./assets/lib.js"></script>
+    <script src="./assets/webgl.js"></script>
+    <script src="./assets/shapes.js"></script>
+    <script src="./assets/materials.js"></script>
+    <script src="./assets/splines.js"></script>
+
+    <!-- webgl: -->
+    <script>
+      function Scene() {
+        this.vertex_size = 8;
+        this.vertex_attributes = {
+          a_pos: { size: 3, position: 0 },
+          a_nor: { size: 3, position: 3 },
+          a_uv: { size: 2, position: 6 },
+        };
+
+        // one light per curve. uniform vec3 arrays use one slot per light, so the
+        // ceiling is roughly gl.MAX_FRAGMENT_UNIFORM_VECTORS (~1000 on desktop, ~200 on some phones).
+        const num_lights = 100;
+
+        // lights add up, so scale brightness to look like the original 10-light version:
+        const light_gain = 5 / num_lights;
+
+        const blob_size = 0.02;
+        const outer_rad = 1.5;
+        const res = 100; // marching grid resolution. cheap to raise now (cost ~ res^3).
+
+        // blobs are placed every `spacing` units of arc length (instead of every fixed t-step),
+        // so every curve gets an even tube no matter how long it is.
+        // 0.5 * blob_size ~ matches the old step = 0.01. raise toward 1.0 * blob_size for fewer blobs.
+        const spacing = blob_size * 1.0;
+
+        // contributions smaller than this are ignored. this is what lets us skip far-away blobs.
+        // lower = more exact + slower. 1e-4 is visually identical to the brute-force version.
+        const field_eps = 1e-4;
+
+        this.vertex_shader = `#version 300 es
+        uniform mat4 u_mf, u_mi;
+        in vec3 a_pos, a_nor;
+        out vec3 v_pos, v_nor;
+
+        void main(){
+          vec4 pos = u_mf * vec4(a_pos, 1.);
+          vec4 nor = vec4(a_nor, 0.) * u_mi;
+          v_pos = pos.xyz / pos.w;
+          v_pos.z *= -1.;
+          v_nor = nor.xyz;
+          gl_Position = vec4(v_pos, 1.);
+        }`;
+
+        this.fragment_shader = `#version 300 es
+        #define n_lights ${num_lights}
+        #define light_gain ${light_gain.toFixed(8)}
+        precision highp float;
+
+        in  vec3 v_pos, v_nor;
+        out vec4 frag_col;
+
+        uniform vec3 u_amb, u_diff;
+        uniform vec4 u_spec;
+        uniform float u_time;
+
+        // vec3 array: 1 uniform slot per light (a float array wastes a whole slot per float).
+        uniform vec3 u_lights[n_lights];
+
+        void main() {
+          vec3 n = normalize(v_nor);
+          vec3 light = vec3(0.);
+          vec3 v = vec3(0., 0., 1.);
+          vec3 p = vec3(v_pos.xy, -v_pos.z); //undo z flip, to match normals.
+
+          for (int i = 0; i < n_lights; i++) {
+            vec3 to_l = u_lights[i] - p;
+            float d = length(to_l);
+            vec3 l_dir = to_l / d;
+            float falloff = 1. / (1. + 0.5 * d * d);
+
+            float sim = dot(n, l_dir);
+            vec3 ref  = 2. * sim * n - l_dir;
+            light += (u_amb * u_diff * max(0., sim) + u_spec.rgb * pow(max(0., dot(ref, v)), u_spec.w)) * falloff;
+          }
+
+          light *= light_gain;
+          frag_col = vec4(sqrt(light), 1.0);
+        }`;
+
+        let start_time = Date.now() / 1000;
+        let m = new Matrix();
+
+        let shp = make_cube();
+
+        /* ---------------- fast blob field ----------------
+
+        the old version stored a 4x4 matrix per blob, inverted it, and ran mxp() against
+        every blob for every sample point (res^3 * num_blobs matrix multiplies, each
+        allocating an array). but every blob is just a translated, uniformly scaled sphere,
+        so the same field can be written directly:
+
+          inside  = 1 - d^2 / r_in^2          (r_in  = blob radius)
+          outside = 1 - d^2 / r_out^2         (r_out = blob radius + outer_rad)
+          f       = outside / (outside - inside)
+
+        f falls off roughly like 1/d^4, so beyond a small distance a blob adds ~nothing.
+        we compute that cutoff distance, drop the blobs into a 3d grid of that cell size,
+        and each sample only looks at the 27 cells around it.
+        */
+
+        const stride = 10; // per blob: cx, cy, cz, inv_r2_out, inv_r2_in - inv_r2_out, cut2
+        let blob_data = new Float64Array(0);
+        let blob_cut2 = new Float64Array(0);
+        let grid = null;
+
+        // distance at which one blob's contribution (f^2) drops to field_eps:
+        let cutoff_for = (r_in, r_out) => {
+          let k = (r_out * r_out) / (r_in * r_in) - 1;
+          return Math.min(r_out, r_out / Math.sqrt(1 + Math.sqrt(field_eps) * k));
+        };
+
+        // list: [{x, y, z, r}, ...]
+        let set_blobs = (list) => {
+          let n = list.length;
+          blob_data = new Float64Array(n * stride);
+          blob_cut2 = new Float64Array(n);
+
+          let max_cut = 0;
+          let lo = [Infinity, Infinity, Infinity];
+          let hi = [-Infinity, -Infinity, -Infinity];
+
+          for (let i = 0; i < n; i++) {
+            let b = list[i];
+            let r_in = b.r;
+            let r_out = b.r + outer_rad;
+            let cut = cutoff_for(r_in, r_out);
+            let inv_in = 1 / (r_in * r_in);
+            let inv_out = 1 / (r_out * r_out);
+
+            let o = i * stride;
+            blob_data[o] = b.x;
+            blob_data[o + 1] = b.y;
+            blob_data[o + 2] = b.z;
+            blob_data[o + 3] = inv_out;
+            blob_data[o + 4] = inv_in - inv_out;
+            blob_cut2[i] = cut * cut;
+
+            max_cut = Math.max(max_cut, cut);
+            lo[0] = Math.min(lo[0], b.x); hi[0] = Math.max(hi[0], b.x);
+            lo[1] = Math.min(lo[1], b.y); hi[1] = Math.max(hi[1], b.y);
+            lo[2] = Math.min(lo[2], b.z); hi[2] = Math.max(hi[2], b.z);
+          }
+
+          // grid with cell size = biggest cutoff, padded by one cell on each side:
+          let cell = max_cut;
+          let mn = [lo[0] - cell, lo[1] - cell, lo[2] - cell];
+          let nx = Math.floor((hi[0] - mn[0]) / cell) + 2;
+          let ny = Math.floor((hi[1] - mn[1]) / cell) + 2;
+          let nz = Math.floor((hi[2] - mn[2]) / cell) + 2;
+          let n_cells = nx * ny * nz;
+
+          // counting sort of blobs into cells:
+          let start = new Int32Array(n_cells + 1);
+          let cell_of = new Int32Array(n);
+          for (let i = 0; i < n; i++) {
+            let o = i * stride;
+            let ix = Math.floor((blob_data[o] - mn[0]) / cell);
+            let iy = Math.floor((blob_data[o + 1] - mn[1]) / cell);
+            let iz = Math.floor((blob_data[o + 2] - mn[2]) / cell);
+            let c = (iz * ny + iy) * nx + ix;
+            cell_of[i] = c;
+            start[c + 1]++;
+          }
+          for (let c = 0; c < n_cells; c++) start[c + 1] += start[c];
+
+          let items = new Int32Array(n);
+          let fill = start.slice(0, n_cells);
+          for (let i = 0; i < n; i++) items[fill[cell_of[i]]++] = i;
+
+          grid = { mn, inv_cell: 1 / cell, nx, ny, nz, start, items };
+        };
+
+        let blobs = (x, y, z) => {
+          let t = -1;
+          const g = grid;
+
+          let ix = Math.floor((x - g.mn[0]) * g.inv_cell);
+          let iy = Math.floor((y - g.mn[1]) * g.inv_cell);
+          let iz = Math.floor((z - g.mn[2]) * g.inv_cell);
+
+          let x0 = Math.max(ix - 1, 0), x1 = Math.min(ix + 1, g.nx - 1);
+          let y0 = Math.max(iy - 1, 0), y1 = Math.min(iy + 1, g.ny - 1);
+          let z0 = Math.max(iz - 1, 0), z1 = Math.min(iz + 1, g.nz - 1);
+          if (x0 > x1 || y0 > y1 || z0 > z1) return t; // far outside everything.
+
+          const d = blob_data, cut2 = blob_cut2, s = g.start, items = g.items;
+
+          for (let cz = z0; cz <= z1; cz++) {
+            for (let cy = y0; cy <= y1; cy++) {
+              let row = (cz * g.ny + cy) * g.nx;
+              for (let c = row + x0; c <= row + x1; c++) {
+                for (let k = s[c], e = s[c + 1]; k < e; k++) {
+                  let i = items[k];
+                  let o = i * stride;
+                  let dx = x - d[o], dy = y - d[o + 1], dz = z - d[o + 2];
+                  let d2 = dx * dx + dy * dy + dz * dz;
+                  if (d2 >= cut2[i]) continue;
+                  if (d2 < 1e-12) d2 = 1e-12;
+
+                  // outside / (outside - inside), same as before:
+                  let f = (1 - d2 * d[o + 3]) / (d2 * d[o + 4]);
+                  // subtract field_eps so each blob fades to exactly 0 at its cutoff (no seams):
+                  t += f * f - field_eps;
+                }
+              }
+            }
+          }
+          return t;
+        };
+
+        // walk the curve by arc length and drop a blob every `spacing` units:
+        let place_blobs = (c, out, r) => {
+          const fine = 512;
+          let prev = draw_bezier(c.start, c.end, c.mid, c.mid, 0);
+          out.push({ x: prev.x, y: prev.y, z: prev.z, r });
+          let acc = 0;
+          for (let i = 1; i <= fine; i++) {
+            let p = draw_bezier(c.start, c.end, c.mid, c.mid, i / fine);
+            acc += Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z);
+            if (acc >= spacing || i == fine) {
+              out.push({ x: p.x, y: p.y, z: p.z, r });
+              acc = 0;
+            }
+            prev = p;
+          }
+        };
+
+        let loop = true;
+
+        this.update = () => {
+          while (loop == true) {
+            let time = Date.now() / 1000 - start_time;
+            set_uniform("1f", "u_time", time);
+
+            canvas.width = canvas.clientWidth;
+            canvas.height = canvas.clientHeight;
+            gl.viewport(0, 0, canvas.width, canvas.height);
+
+            let aspect = canvas.width / canvas.height;
+
+            m.identity();
+            m.perspective(10);
+            m.scale(1 / aspect, 1, 1);
+            m.scale(0.75);
+
+            /*
+            for n times:
+              pick two random points.
+              find the mid point between the two.
+              push the control point of the bezier curve up or down.
+              render it as a tube of blobs.
+              treat the curve's center point as a light source.
+            */
+
+            const range = 0.85;
+
+            let light_posis = [];
+            let curves = [];
+
+            for (let i = 0; i < num_lights; i++) {
+              let start = {
+                x: map(Math.random(), 0, 1, -range, range),
+                y: map(Math.random(), 0, 1, -range, range),
+                z: map(Math.random(), 0, 1, -range, range),
+              };
+              let end = {
+                x: map(Math.random(), 0, 1, -range, range),
+                y: map(Math.random(), 0, 1, -range, range),
+                z: map(Math.random(), 0, 1, -range, range),
+              };
+
+              let mid = {
+                x: (start.x + end.x) / 2,
+                y: (start.y + end.y) / 2,
+                z: (start.z + end.z) / 2,
+              };
+
+              mid.y += map(Math.random(), 0, 1, -0.75, 0.75);
+
+              curves.push({ start, end, mid });
+
+              let c = draw_bezier(start, end, mid, mid, 0.5);
+              light_posis.push(c.x, c.y, -c.z);
+            }
+
+            set_uniform("3fv", "u_lights", light_posis);
+
+            let t0 = performance.now();
+
+            let blob_list = [];
+            for (let c of curves) place_blobs(c, blob_list, blob_size);
+            set_blobs(blob_list);
+
+            let mesh = volume_mesh(blobs, res);
+
+            m.draw(mesh, Material.jade);
+
+            loop = false;
+          }
+        };
+
+        function debug_view(start, end, mid) {
+          m.push();
+          m.move(start.x, start.y, start.z);
+          m.scale(0.02);
+          m.draw(shp, Material.red_plastic);
+          m.pop();
+
+          m.push();
+          m.move(end.x, end.y, end.z);
+          m.scale(0.02);
+          m.draw(shp, Material.red_plastic);
+          m.pop();
+
+          m.push();
+          m.move(mid.x, mid.y, mid.z);
+          m.scale(0.02);
+          m.draw(shp, Material.blue_plastic);
+          m.pop();
+        }
+
+        //accept points as objects, and use parameters.
+        function draw_bezier(start, stop, control1, control2, t) {
+          let s = 1 - t;
+          let a = s * s * s;
+          let b = 3 * s * s * t;
+          let c = 3 * s * t * t;
+          let d = t * t * t;
+          return {
+            x: start.x * a + control1.x * b + control2.x * c + stop.x * d,
+            y: start.y * a + control1.y * b + control2.y * c + stop.y * d,
+            z: start.z * a + control1.z * b + control2.z * c + stop.z * d,
+          };
+        }
+      }
+
+      gl_start(canvas, new Scene());
+    </script>
+  </body>
+</html>

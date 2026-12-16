@@ -200,7 +200,7 @@ hemisphere:  x^2 + y^2 + z^2 = 1,  z >= 0
 algorithm: same as the sphere, but phi only goes from 0 (equator) to pi/2 (top).
 then close the open bottom with a disk facing down.
 */
-function make_hemisphere(n = 20) {
+function make_ellipsoid(n = 20) {
   let dome = make_surface((u, v) => {
     let theta = 2 * Math.PI * u, phi = v * Math.PI / 2;
     return [Math.cos(theta) * Math.cos(phi), Math.sin(theta) * Math.cos(phi), Math.sin(phi)];

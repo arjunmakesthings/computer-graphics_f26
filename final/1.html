@@ -86,10 +86,12 @@
 
             vec3 ref = 2. * dot(n, l_dir) * n - l_dir;
 
-            light += (u_amb + u_diff * max (0., sim) + u_spec.rgb * pow(max(0., dot(ref, v)), u_spec.w)) * 0.04;
+            //light += (u_amb *  u_diff * max (0., sim) + u_spec.rgb * pow(max(0., dot(ref, v)), u_spec.w)) * 0.02;
+
+            light += (u_amb *  u_diff * max (0., sim) + u_spec.rgb * pow(max(0., dot(ref, v)), u_spec.w)) * 0.3;
           }
 
-          frag_col = vec4(sqrt(light), 0.1);
+          frag_col = vec4(sqrt(light), 1.0);
         }`;
 
         //define variables:
@@ -102,10 +104,10 @@
         let loop = true;
 
         this.update = () => {
-          while (loop == true){
+          //while (loop == true){
           //time:
-          let t = Date.now() / 1000 - start_time;
-          set_uniform("1f", "u_time", t);
+          let time = Date.now() / 1000 - start_time;
+          set_uniform("1f", "u_time", time);
 
           //resize to active canvas:
           canvas.width = canvas.clientWidth;
@@ -133,8 +135,10 @@
             do ray tracing from these light sources.
           */
 
-          const num = 20;
-          const range = 0.55;
+          const num = 100;
+          const range = 0.95;
+
+          const size_range = {min: 0.0001, max: 0.001};
 
           let light_posis = [];
           let curves = [];
@@ -152,7 +156,9 @@
             //get mid point, push to light:
             let c = draw_bezier(start, end, mid, mid, 0.5);
 
-            light_posis.push(c.x, c.y, c.z);
+            let off =  2.;
+
+            light_posis.push(c.x + off, c.y + off, c.z + off);
 
             //debug_view(start, end, mid);
 
@@ -162,22 +168,26 @@
 
           //draw curves:
           for (let c of curves){
-            for (let t = 0.01; t < 1.01; t+=0.01){
+            for (let t = 0.001; t < 1.001; t+=0.001){
               const posi = draw_bezier(c.start, c.end, c.mid, c.mid, t);
-              const size = map(t, 0.01, 1.01, 0.01, 0.09);
+              const size = map(t, 0.01, 1.01, size_range.max, size_range.min);
 
               m.push();
-                m.move(posi.x + size, posi.y + size, posi.z + size);
-                m.scale(size);
-                m.draw(shp, Material.jade);
+                m.move(posi.x, posi.y, posi.z);
+                //m.scale(size);
+                //m.scale(0.02);
+                //m.scale(0.6);
+                m.scale(map(Math.sin(t * time), -1. , 1., 0.0001, 0.009));
+                //m.scale(t % 0.04);
+                //m.scale(Math.sin(t)*0.002);
+                m.draw(shp);
               m.pop();
             }
           }
 
-          loop = false;
+          //loop = false;
 
-
-        }
+        //}
         };
 
         function debug_view(start, end, mid){
